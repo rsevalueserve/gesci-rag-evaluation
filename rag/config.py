@@ -30,6 +30,7 @@ CHUNK_WORDS = _int("CHUNK_WORDS", 1000)     # words per chunk
 OVERLAP_WORDS = _int("OVERLAP_WORDS", 200)  # words shared between consecutive chunks
 EMBED_BATCH = _int("EMBED_BATCH", 50)       # chunks per embedding call (operational only)
 UPSERT_BATCH = _int("UPSERT_BATCH", 20)     # vectors per Pinecone upsert (operational only)
+CHUNK_STRATEGY = os.getenv("CHUNK_STRATEGY", "words")  # "words" or "sections"
 LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
 TOP_K = _int("TOP_K", 5)
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gemini-3.8-flash")
@@ -42,6 +43,7 @@ def as_dict() -> dict:
         "namespace": NAMESPACE,
         "embed_model": EMBED_MODEL,
         "embed_dim": EMBED_DIM,
+        "chunk_strategy": CHUNK_STRATEGY,
         "chunk_words": CHUNK_WORDS,
         "overlap_words": OVERLAP_WORDS,
         "llm_model": LLM_MODEL,

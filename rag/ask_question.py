@@ -72,12 +72,14 @@ def answer_with_evidence(client, index, question: str, top_k: int = TOP_K, names
         page_end = metadata.get("page_end")
         if not isinstance(page_start, (int, float)) or not isinstance(page_end, (int, float)):
             raise RuntimeError("A retrieved record is missing its page range metadata.")
-        passages.append(f"Pages {page_start:g}-{page_end:g}:\n{metadata['text']}")
+        section = f"Section {metadata['section']}, " if metadata.get("section") else ""
+        passages.append(f"{section}Pages {page_start:g}-{page_end:g}:\n{metadata['text']}")
         chunks.append({
             "id": getattr(match, "id", None),
             "score": getattr(match, "score", None),
             "page_start": int(page_start),
             "page_end": int(page_end),
+            "section": metadata.get("section"),
         })
 
     context = "\n\n".join(passages)

@@ -57,7 +57,7 @@ class AskQuestionTests(unittest.TestCase):
 
         self.assertEqual(result["answer"], "One week. (Section 10.1)")
         self.assertEqual(result["chunks"], [
-            {"id": "chunk-7", "score": 0.83, "page_start": 40, "page_end": 41}
+            {"id": "chunk-7", "score": 0.83, "page_start": 40, "page_end": 41, "section": None}
         ])
         self.assertEqual(result["usage"], {"input_tokens": 1200, "output_tokens": 15})
         query_call = self.index.query.call_args.kwargs

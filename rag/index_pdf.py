@@ -9,7 +9,7 @@ from google.genai import types
 from pinecone import Pinecone, ServerlessSpec
 
 from rag.config import (
-    CHUNK_WORDS, EMBED_BATCH, EMBED_DIM, EMBED_MODEL, INDEX_NAME,
+    CHUNK_STRATEGY, CHUNK_WORDS, EMBED_BATCH, EMBED_DIM, EMBED_MODEL, INDEX_NAME,
     NAMESPACE, OVERLAP_WORDS, TXT_PATH, UPSERT_BATCH,
 )
 
@@ -55,6 +55,78 @@ def chunk_pages(pages):
             break
 
     print(f"Created {len(chunks)} chunks ({CHUNK_WORDS} words, {OVERLAP_WORDS} overlap).")
+    return chunks
+
+
+# "3.6.1 Length of Probation", "10.1Resignation" (missing space in the source text)
+SUBSECTION_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){1,3})\.?\s*([A-Z].*)$")
+# "2 DUTIES, RIGHTS AND OBLIGATIONS", "5. ATTENDANCE AND LEAVE"
+CHAPTER_RE = re.compile(r"^(\d{1,2})\.?\s+([A-Z][A-Z ,&/'()-]{3,})$")
+MAX_HEADING_CHARS = 90   # longer numbered lines are clauses inside a section, not headings
+MIN_SECTION_WORDS = 20   # heading-only sections are merged into the next one
+
+
+def find_heading(line, chapter):
+    """Return (number, title) if the line is a section heading of the current chapter."""
+    line = re.sub(r"^(\d) (\d) \.", r"\1\2.", line.strip())  # "1 1 . INFORMATION" -> "11."
+    if not line or len(line) > MAX_HEADING_CHARS:
+        return None
+    match = CHAPTER_RE.match(line)
+    if match:
+        return match.group(1), match.group(2).strip()
+    match = SUBSECTION_RE.match(line)
+    if match and match.group(1).split(".")[0] == chapter:
+        return match.group(1), match.group(2).strip()
+    return None
+
+
+def split_sections(pages):
+    """Split the manual into sections using its numbered headings (2.1, 3.6.1, ...)."""
+    sections = [{"section": "front matter", "title": "", "words": []}]
+    chapter = None
+    for page_no, text in pages:
+        for line in text.splitlines():
+            heading = find_heading(line, chapter)
+            if heading:
+                number, title = heading
+                chapter = number.split(".")[0]
+                sections.append({"section": number, "title": title, "words": []})
+                continue
+            sections[-1]["words"].extend((word, page_no) for word in line.split())
+    return sections
+
+
+def chunk_sections(pages):
+    """One chunk per section; long sections are split into overlapping windows.
+    Each chunk starts with its section number and title so it can be cited."""
+    if CHUNK_WORDS <= 0 or OVERLAP_WORDS < 0 or OVERLAP_WORDS >= CHUNK_WORDS:
+        raise ValueError("Chunk size must be positive and overlap smaller than chunk size")
+
+    chunks, carry = [], ""
+    for section in split_sections(pages):
+        words = section["words"]
+        header = f"Section {section['section']} {section['title']}".strip()
+        if len(words) < MIN_SECTION_WORDS:
+            if words:
+                carry += f"{header}: {' '.join(w for w, _ in words)}\n"
+            elif section["section"] != "front matter":
+                carry += f"{header}\n"
+            continue
+        step = CHUNK_WORDS - OVERLAP_WORDS
+        for start in range(0, len(words), step):
+            window = words[start:start + CHUNK_WORDS]
+            chunks.append({
+                "text": f"{carry}{header}:\n" + " ".join(w for w, _ in window),
+                "section": section["section"],
+                "title": section["title"],
+                "page_start": window[0][1],
+                "page_end": window[-1][1],
+            })
+            carry = ""
+            if start + CHUNK_WORDS >= len(words):
+                break
+
+    print(f"Created {len(chunks)} section chunks (max {CHUNK_WORDS} words, {OVERLAP_WORDS} overlap).")
     return chunks
 
 
@@ -112,7 +184,10 @@ def main():
     pc = Pinecone(api_key=pinecone_key)
     index = get_or_create_index(pc)
 
-    chunks = chunk_pages(load_pages(TXT_PATH))
+    if CHUNK_STRATEGY not in {"words", "sections"}:
+        raise ValueError("CHUNK_STRATEGY must be 'words' or 'sections'")
+    pages = load_pages(TXT_PATH)
+    chunks = chunk_sections(pages) if CHUNK_STRATEGY == "sections" else chunk_pages(pages)
     if not chunks:
         print("No text chunks to index.")
         return
@@ -130,6 +205,8 @@ def main():
                     "text": chunks[i]["text"],
                     "page_start": chunks[i]["page_start"],
                     "page_end": chunks[i]["page_end"],
+                    **({"section": chunks[i]["section"], "title": chunks[i]["title"]}
+                       if "section" in chunks[i] else {}),
                 },
             }
             for i in range(start, min(start + UPSERT_BATCH, len(chunks)))
