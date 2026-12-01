@@ -2,8 +2,6 @@ import os
 import re
 import sys
 import time
-import pinecone
-import fitz  # PyMuPDF
 
 from dotenv import load_dotenv
 from google import genai

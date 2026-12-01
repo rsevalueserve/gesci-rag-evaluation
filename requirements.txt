@@ -1,4 +1,5 @@
 google-genai>=3.6.1
+openpyxl>=3.1.5
+pandas>=3.1.2
 pinecone>=10.3.0
-pymupdf>=2.2
 python-dotenv>=1.2.4
