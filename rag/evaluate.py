@@ -12,6 +12,7 @@ import argparse
 import os
 import sys
 import time
+from datetime import datetime
 
 import pandas as pd
 from google import genai
@@ -23,6 +24,7 @@ from rag.judge import RUBRIC, judge_response
 
 EVAL_PATH = config.DATA_DIR / "Gesci_RAG_Evaluation.xlsx"
 RESULTS_DIR = config.ROOT / "results"
+SUMMARY_PATH = RESULTS_DIR / "summary.csv"
 
 RESPONSE_COL = "RAG Response"
 SCORE_COL = "LLM Judge score"
@@ -113,6 +115,32 @@ def judge_responses(df: pd.DataFrame, judge_fn, limit: int | None = None) -> pd.
     return df
 
 
+def summarize(df: pd.DataFrame, run_name: str, settings: dict) -> dict:
+    """One summary row per run. The average only uses rows the judge scored successfully,
+    and the counts make partial coverage visible."""
+    judged = df[df["Judge Status"] == "ok"]
+    answered = df[df["RAG Status"] == "ok"]
+    mean = lambda series: round(pd.to_numeric(series).mean(), 2) if len(series) else None
+    return {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "run_name": run_name,
+        **settings,
+        "n_questions": len(df),
+        "n_answered": len(answered),
+        "n_judged": len(judged),
+        "n_errors": int(df["RAG Status"].astype(str).str.startswith("error").sum()
+                        + df["Judge Status"].astype(str).str.startswith("error").sum()),
+        "avg_score": mean(judged[SCORE_COL]),
+        **{f"avg_{name}": mean(judged[name]) for name in RUBRIC},
+        "avg_latency_s": mean(answered["Latency (s)"]),
+        "avg_words": mean(answered["Word Count"]),
+    }
+
+
+def append_summary(row: dict, path=SUMMARY_PATH) -> None:
+    pd.DataFrame([row]).to_csv(path, mode="a", header=not path.exists(), index=False)
+
+
 def load_previous(output_path, df: pd.DataFrame) -> pd.DataFrame:
     """Resume a run: copy finished rows (response and, if present, verdict) from a results file."""
     if not output_path.exists():
@@ -173,6 +201,14 @@ def main():
     errors = df["RAG Status"].astype(str).str.startswith("error").sum()
     judged = (df["Judge Status"] == "ok").sum()
     print(f"Saved {output_path} -> {ok} answered, {errors} errors, {judged} judged")
+
+    if not args.skip_judge:
+        settings = {**config.as_dict(), "top_k": args.top_k, "namespace": args.namespace,
+                    "judge_model": args.judge_model}
+        summary = summarize(df, args.run_name, settings)
+        append_summary(summary)
+        print(f"Average score: {summary['avg_score']} over {summary['n_judged']}/{summary['n_questions']} "
+              f"questions -> appended to {SUMMARY_PATH.name}")
 
 
 if __name__ == "__main__":

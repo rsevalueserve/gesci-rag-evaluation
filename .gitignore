@@ -76,3 +76,6 @@ Thumbs.db
 # Local notes (not part of the deliverable)
 transcript.md
 PLAN_*.md
+
+# Smoke-test runs (keep only real evaluation results)
+results/smoke*

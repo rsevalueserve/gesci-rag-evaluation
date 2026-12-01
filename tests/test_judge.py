@@ -61,5 +61,26 @@ class JudgeColumnsTests(unittest.TestCase):
         self.assertEqual(df.iloc[0]["Judge Status"], "error: bad json")
 
 
+class SummaryTests(unittest.TestCase):
+    def test_average_uses_only_judged_rows_and_reports_coverage(self):
+        answer = {"answer": "One week. (Section 10.1)", "chunks": []}
+        df = evaluate.generate_responses(evaluate.load_eval_set(), lambda q: answer, limit=3)
+        scores = iter([judge.parse_verdict(json.dumps(VALID)),
+                       judge.parse_verdict(json.dumps({**VALID, "accuracy": 25}))])
+
+        def judge_fn(q, e, r):
+            verdict = next(scores, None)
+            if verdict is None:
+                raise ValueError("bad json")
+            return verdict
+
+        df = evaluate.judge_responses(df, judge_fn)
+        summary = evaluate.summarize(df, "test", {"top_k": 5})
+
+        self.assertEqual(summary["avg_score"], 85.0)  # (95 + 75) / 2, error row excluded
+        self.assertEqual((summary["n_answered"], summary["n_judged"], summary["n_errors"]), (3, 2, 1))
+        self.assertEqual(summary["top_k"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()
