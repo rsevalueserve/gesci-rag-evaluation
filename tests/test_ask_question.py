@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import ask_question
+from rag import ask_question
 
 
 class AskQuestionTests(unittest.TestCase):
@@ -96,10 +96,10 @@ class AskQuestionTests(unittest.TestCase):
         with (
             patch("sys.argv", ["ask_question.py"]),
             patch.dict("os.environ", {"GOOGLE_API_KEY": "test", "PINECONE_API_KEY": "test"}),
-            patch("ask_question.load_dotenv"),
-            patch("ask_question.genai.Client"),
-            patch("ask_question.Pinecone"),
-            patch("ask_question.answer_question", return_value="Answer") as answer,
+            patch("rag.ask_question.load_dotenv"),
+            patch("rag.ask_question.genai.Client"),
+            patch("rag.ask_question.Pinecone"),
+            patch("rag.ask_question.answer_question", return_value="Answer") as answer,
             patch("builtins.input", side_effect=["First?", "Second?", "exit"]),
             patch("builtins.print"),
         ):

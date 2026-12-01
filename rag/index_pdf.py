@@ -8,7 +8,7 @@ from google import genai
 from google.genai import types
 from pinecone import Pinecone, ServerlessSpec
 
-from config import (
+from rag.config import (
     CHUNK_WORDS, EMBED_BATCH, EMBED_DIM, EMBED_MODEL, INDEX_NAME,
     NAMESPACE, OVERLAP_WORDS, TXT_PATH, UPSERT_BATCH,
 )

@@ -7,7 +7,7 @@ from google import genai
 from google.genai import types
 from pinecone import Pinecone
 
-from config import EMBED_DIM, EMBED_MODEL, INDEX_NAME, LLM_MODEL, NAMESPACE, TOP_K
+from rag.config import EMBED_DIM, EMBED_MODEL, INDEX_NAME, LLM_MODEL, NAMESPACE, TOP_K
 
 SYSTEM_PROMPT = (
     "You are a helpful assistant answering questions about the GESCI Human Resource "

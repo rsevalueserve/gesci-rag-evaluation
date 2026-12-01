@@ -11,14 +11,18 @@ answers using an **LLM as a judge**.
 
 ## Repository layout
 
-| File | Purpose |
-|---|---|
-| `Gesci_Project.txt` | Manual converted to text, split by `--- Page N ---` markers (input for indexing) |
-| `Gesci_Project.pdf` | Original manual (reference only) |
-| `Gesci_RAG_Evaluation.xlsx` | Evaluation set: `S.No`, `Question`, `Expected Answer`, `RAG Response`, `LLM Judge score` |
-| `index_pdf.py` | Chunks the text (1000 words, 200 overlap), embeds the chunks and upserts them to Pinecone |
-| `ask_question.py` | Retrieves the top-K chunks and answers a question grounded in them |
-| `tests/` | Unit tests (mocked; no API calls) |
+```
+data/
+  Gesci_Project.txt            manual as text, split by "--- Page N ---" markers (indexed)
+  Gesci_Project.pdf            original manual (reference only)
+  Gesci_RAG_Evaluation.xlsx    57 questions + expected answers
+rag/
+  config.py                    all settings, overridable via environment variables
+  index_pdf.py                 chunk -> embed -> upsert to Pinecone
+  ask_question.py              retrieve top-K chunks -> grounded answer with Gemini
+results/                       evaluation outputs (one file per run)
+tests/                         unit tests (mocked, no API calls)
+```
 
 ## Setup
 
@@ -43,18 +47,18 @@ PINECONE_API_KEY=...
 
 ```bash
 # 1. Index the manual into Pinecone (creates index "gesci-rag" if it does not exist)
-python index_pdf.py
+python -m rag.index_pdf
 
 # 2. Ask a single question
-python ask_question.py "How much notice must a staff member on probation give when resigning?"
+python -m rag.ask_question "How much notice must a staff member on probation give when resigning?"
 
 # 3. Interactive mode (type 'exit' or 'quit' to finish)
-python ask_question.py
+python -m rag.ask_question
 ```
 
 ## Configuration
 
-All RAG parameters live in `config.py` and can be overridden with environment variables
+All RAG parameters live in `rag/config.py` and can be overridden with environment variables
 (or in `.env`) without editing code:
 
 | Variable | Default | Notes |
@@ -67,19 +71,19 @@ All RAG parameters live in `config.py` and can be overridden with environment va
 | `TOP_K` | `5` | Chunks retrieved per question |
 
 ```bash
-CHUNK_WORDS=500 OVERLAP_WORDS=100 NAMESPACE=hr-500-100 python index_pdf.py
-TOP_K=8 NAMESPACE=hr-500-100 python ask_question.py "..."
+CHUNK_WORDS=500 OVERLAP_WORDS=100 NAMESPACE=hr-500-100 python -m rag.index_pdf
+TOP_K=8 NAMESPACE=hr-500-100 python -m rag.ask_question "..."
 ```
 
 ## Tests
 
 ```bash
-PYTHONPATH=. python -m unittest discover -s tests
+python -m unittest discover -s tests -t .
 ```
 
 ## Evaluation (in progress)
 
-Planned pipeline (`evaluate.py`):
+Planned pipeline (`rag/evaluate.py`):
 
 1. Load `Gesci_RAG_Evaluation.xlsx` into a pandas DataFrame.
 2. Send each question to the RAG and write the answer to **`RAG Response`**.

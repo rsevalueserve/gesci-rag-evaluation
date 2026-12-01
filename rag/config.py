@@ -1,15 +1,19 @@
 """Shared RAG configuration. Every value can be overridden with an environment variable
 of the same name, so experiments run without editing code, e.g.:
 
-    TOP_K=8 python ask_question.py "..."
-    CHUNK_WORDS=500 OVERLAP_WORDS=100 NAMESPACE=hr-500-100 python index_pdf.py
+    TOP_K=8 python -m rag.ask_question "..."
+    CHUNK_WORDS=500 OVERLAP_WORDS=100 NAMESPACE=hr-500-100 python -m rag.index_pdf
 """
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+
+load_dotenv(ROOT / ".env")
 
 
 def _int(name: str, default: int) -> int:
@@ -17,7 +21,7 @@ def _int(name: str, default: int) -> int:
     return int(value) if value else default
 
 
-TXT_PATH = os.getenv("TXT_PATH", "Gesci_Project.txt")
+TXT_PATH = os.getenv("TXT_PATH", str(DATA_DIR / "Gesci_Project.txt"))
 INDEX_NAME = os.getenv("INDEX_NAME", "gesci-rag")
 NAMESPACE = os.getenv("NAMESPACE", "gesci-hr-manual")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "gemini-embedding-001")
