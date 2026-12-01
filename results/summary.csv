@@ -1,0 +1,2 @@
+timestamp,run_name,index_name,namespace,embed_model,embed_dim,chunk_words,overlap_words,llm_model,top_k,judge_model,n_questions,n_answered,n_judged,n_errors,avg_score,avg_accuracy,avg_sections,avg_conciseness,avg_grounding,avg_latency_s,avg_words
+2026-12-01T15:15:35,baseline,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,90.7,44.05,26.72,10.0,9.93,7.16,36.47
