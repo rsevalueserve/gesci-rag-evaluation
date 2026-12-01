@@ -202,7 +202,9 @@ def main():
     judged = (df["Judge Status"] == "ok").sum()
     print(f"Saved {output_path} -> {ok} answered, {errors} errors, {judged} judged")
 
-    if not args.skip_judge:
+    if args.limit is not None:
+        print("Partial run (--limit): not added to summary.csv")
+    elif not args.skip_judge:
         settings = {**config.as_dict(), "top_k": args.top_k, "namespace": args.namespace,
                     "judge_model": args.judge_model}
         summary = summarize(df, args.run_name, settings)
