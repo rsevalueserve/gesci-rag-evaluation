@@ -44,15 +44,16 @@ def retrieve(client, index, question: str, top_k: int = TOP_K, namespace: str = 
     return result.matches
 
 
-def answer_question(client, index, question: str) -> str:
+def answer_with_evidence(client, index, question: str, top_k: int = TOP_K, namespace: str = NAMESPACE) -> dict:
+    """Answer a question and return the retrieved chunks used as evidence."""
     if not question.strip():
         raise ValueError("The question must not be empty.")
 
-    matches = retrieve(client, index, question)
+    matches = retrieve(client, index, question, top_k=top_k, namespace=namespace)
     if not matches:
-        return "I could not find relevant passages in the document."
+        return {"answer": "I could not find relevant passages in the document.", "chunks": []}
 
-    passages = []
+    passages, chunks = [], []
     for match in matches:
         metadata = match.metadata
         if not metadata or not isinstance(metadata.get("text"), str) or not metadata["text"].strip():
@@ -62,6 +63,12 @@ def answer_question(client, index, question: str) -> str:
         if not isinstance(page_start, (int, float)) or not isinstance(page_end, (int, float)):
             raise RuntimeError("A retrieved record is missing its page range metadata.")
         passages.append(f"Pages {page_start:g}-{page_end:g}:\n{metadata['text']}")
+        chunks.append({
+            "id": getattr(match, "id", None),
+            "score": getattr(match, "score", None),
+            "page_start": int(page_start),
+            "page_end": int(page_end),
+        })
 
     context = "\n\n".join(passages)
     response = client.models.generate_content(
@@ -71,7 +78,11 @@ def answer_question(client, index, question: str) -> str:
     )
     if not response.text:
         raise RuntimeError("The generation service returned no answer.")
-    return response.text
+    return {"answer": response.text, "chunks": chunks}
+
+
+def answer_question(client, index, question: str) -> str:
+    return answer_with_evidence(client, index, question)["answer"]
 
 
 def main():
