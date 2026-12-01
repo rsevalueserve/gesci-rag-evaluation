@@ -39,6 +39,33 @@ class AskQuestionTests(unittest.TestCase):
         self.assertIn("What is the policy?", generate_call["contents"])
         self.assertEqual(generate_call["config"].system_instruction, ask_question.SYSTEM_PROMPT)
 
+    def test_answer_with_evidence_returns_chunks_and_uses_overrides(self):
+        self.index.query.return_value = SimpleNamespace(
+            matches=[
+                SimpleNamespace(id="chunk-7", score=0.83,
+                                metadata={"text": "Notice period", "page_start": 40.0, "page_end": 41.0})
+            ]
+        )
+        self.client.models.generate_content.return_value = SimpleNamespace(text="One week. (Section 10.1)")
+
+        result = ask_question.answer_with_evidence(
+            self.client, self.index, "Notice?", top_k=3, namespace="hr-test"
+        )
+
+        self.assertEqual(result["answer"], "One week. (Section 10.1)")
+        self.assertEqual(result["chunks"], [
+            {"id": "chunk-7", "score": 0.83, "page_start": 40, "page_end": 41}
+        ])
+        query_call = self.index.query.call_args.kwargs
+        self.assertEqual(query_call["top_k"], 3)
+        self.assertEqual(query_call["namespace"], "hr-test")
+
+    def test_answer_with_evidence_no_matches_returns_empty_chunks(self):
+        self.index.query.return_value = SimpleNamespace(matches=[])
+        result = ask_question.answer_with_evidence(self.client, self.index, "Leave?")
+        self.assertEqual(result["chunks"], [])
+        self.client.models.generate_content.assert_not_called()
+
     def test_no_matches_does_not_generate_answer(self):
         self.index.query.return_value = SimpleNamespace(matches=[])
         self.assertIn("could not find", ask_question.answer_question(self.client, self.index, "Leave?"))
