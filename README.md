@@ -52,6 +52,25 @@ python ask_question.py "How much notice must a staff member on probation give wh
 python ask_question.py
 ```
 
+## Configuration
+
+All RAG parameters live in `config.py` and can be overridden with environment variables
+(or in `.env`) without editing code:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `INDEX_NAME` | `gesci-rag` | A different `EMBED_DIM` needs a different index |
+| `NAMESPACE` | `gesci-hr-manual` | Use one namespace per chunking variant |
+| `EMBED_MODEL` / `EMBED_DIM` | `gemini-embedding-001` / `768` | |
+| `CHUNK_WORDS` / `OVERLAP_WORDS` | `1000` / `200` | |
+| `LLM_MODEL` | `gemini-3.8-flash` | Must be available for your Gemini account |
+| `TOP_K` | `5` | Chunks retrieved per question |
+
+```bash
+CHUNK_WORDS=500 OVERLAP_WORDS=100 NAMESPACE=hr-500-100 python index_pdf.py
+TOP_K=8 NAMESPACE=hr-500-100 python ask_question.py "..."
+```
+
 ## Tests
 
 ```bash

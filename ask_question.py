@@ -7,12 +7,7 @@ from google import genai
 from google.genai import types
 from pinecone import Pinecone
 
-INDEX_NAME = "gesci-rag"
-NAMESPACE = "gesci-hr-manual"
-EMBED_MODEL = "gemini-embedding-001"
-EMBED_DIM = 768
-LLM_MODEL = "gemini-3.8-flash"
-TOP_K = 5
+from config import EMBED_DIM, EMBED_MODEL, INDEX_NAME, LLM_MODEL, NAMESPACE, TOP_K
 
 SYSTEM_PROMPT = (
     "You are a helpful assistant answering questions about the GESCI Human Resource "
@@ -23,7 +18,7 @@ SYSTEM_PROMPT = (
 )
 
 
-def retrieve(client, index, question: str):
+def retrieve(client, index, question: str, top_k: int = TOP_K, namespace: str = NAMESPACE):
     response = client.models.embed_content(
         model=EMBED_MODEL,
         contents=question,
@@ -40,9 +35,9 @@ def retrieve(client, index, question: str):
 
     result = index.query(
         vector=vector,
-        top_k=TOP_K,
+        top_k=top_k,
         include_metadata=True,
-        namespace=NAMESPACE,
+        namespace=namespace,
     )
     return result.matches
 

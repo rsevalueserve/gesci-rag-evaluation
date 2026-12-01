@@ -8,17 +8,10 @@ from google import genai
 from google.genai import types
 from pinecone import Pinecone, ServerlessSpec
 
-# ---------------------------- Configuration ----------------------------
-TXT_PATH = "Gesci_Project.txt"
-INDEX_NAME = "gesci-rag"
-NAMESPACE = "gesci-hr-manual"
-CHUNK_WORDS = 1000          # words per chunk
-OVERLAP_WORDS = 200         # words shared between consecutive chunks
-EMBED_MODEL = "gemini-embedding-001"
-EMBED_DIM = 768             # must match the Pinecone index dimension
-EMBED_BATCH = 50            # chunks per embedding call
-UPSERT_BATCH = 20           # vectors per Pinecone upsert
-# -----------------------------------------------------------------------
+from config import (
+    CHUNK_WORDS, EMBED_BATCH, EMBED_DIM, EMBED_MODEL, INDEX_NAME,
+    NAMESPACE, OVERLAP_WORDS, TXT_PATH, UPSERT_BATCH,
+)
 
 
 def load_pages(path):
