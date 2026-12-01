@@ -1,4 +1,6 @@
 import json
+import tempfile
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -80,6 +82,31 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["avg_score"], 85.0)  # (95 + 75) / 2, error row excluded
         self.assertEqual((summary["n_answered"], summary["n_judged"], summary["n_errors"]), (3, 2, 1))
         self.assertEqual(summary["top_k"], 5)
+
+
+class TokensAndSummaryFileTests(unittest.TestCase):
+    def test_tokens_are_saved_per_row_and_summed(self):
+        answer = {"answer": "One week. (Section 10.1)", "chunks": [],
+                  "usage": {"input_tokens": 1000, "output_tokens": 20}}
+        df = evaluate.generate_responses(evaluate.load_eval_set(), lambda q: answer, limit=2)
+        verdict = {**judge.parse_verdict(json.dumps(VALID)), "tokens": 500}
+        df = evaluate.judge_responses(df, lambda q, e, r: verdict)
+        summary = evaluate.summarize(df, "t", {}, {"total_time_s": 12.0})
+        self.assertEqual(df.iloc[0]["Input Tokens"], 1000)
+        self.assertEqual(summary["avg_input_tokens"], 1000.0)
+        self.assertEqual(summary["total_rag_tokens"], 2040)
+        self.assertEqual(summary["total_judge_tokens"], 1000)
+        self.assertEqual(summary["total_time_s"], 12.0)
+
+    def test_append_summary_keeps_old_rows_when_columns_are_added(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "summary.csv"
+            evaluate.append_summary({"run_name": "old", "avg_score": 90.0}, path)
+            evaluate.append_summary({"run_name": "new", "avg_score": 93.0, "total_time_s": 60.0}, path)
+            rows = evaluate.pd.read_csv(path)
+        self.assertEqual(list(rows["run_name"]), ["old", "new"])
+        self.assertTrue(rows["total_time_s"].isna().iloc[0])
+        self.assertEqual(rows["total_time_s"].iloc[1], 60.0)
 
 
 if __name__ == "__main__":

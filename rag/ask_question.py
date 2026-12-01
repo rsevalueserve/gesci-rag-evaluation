@@ -44,6 +44,15 @@ def retrieve(client, index, question: str, top_k: int = TOP_K, namespace: str = 
     return result.matches
 
 
+def token_usage(response) -> dict:
+    """Input/output tokens reported by Gemini (None when not reported)."""
+    usage = getattr(response, "usage_metadata", None)
+    return {
+        "input_tokens": getattr(usage, "prompt_token_count", None),
+        "output_tokens": getattr(usage, "candidates_token_count", None),
+    }
+
+
 def answer_with_evidence(client, index, question: str, top_k: int = TOP_K, namespace: str = NAMESPACE) -> dict:
     """Answer a question and return the retrieved chunks used as evidence."""
     if not question.strip():
@@ -51,7 +60,8 @@ def answer_with_evidence(client, index, question: str, top_k: int = TOP_K, names
 
     matches = retrieve(client, index, question, top_k=top_k, namespace=namespace)
     if not matches:
-        return {"answer": "I could not find relevant passages in the document.", "chunks": []}
+        return {"answer": "I could not find relevant passages in the document.", "chunks": [],
+                "usage": token_usage(None)}
 
     passages, chunks = [], []
     for match in matches:
@@ -78,7 +88,7 @@ def answer_with_evidence(client, index, question: str, top_k: int = TOP_K, names
     )
     if not response.text:
         raise RuntimeError("The generation service returned no answer.")
-    return {"answer": response.text, "chunks": chunks}
+    return {"answer": response.text, "chunks": chunks, "usage": token_usage(response)}
 
 
 def answer_question(client, index, question: str) -> str:

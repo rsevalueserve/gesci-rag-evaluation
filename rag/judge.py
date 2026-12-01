@@ -4,6 +4,7 @@ import json
 
 from google.genai import types
 
+from rag.ask_question import token_usage
 from rag.config import JUDGE_MODEL
 
 # criterion -> max points
@@ -88,4 +89,7 @@ def judge_response(client, question: str, expected: str, response: str, model: s
     )
     if not result.text:
         raise RuntimeError("The judge returned no output.")
-    return parse_verdict(result.text)
+    verdict = parse_verdict(result.text)
+    usage = token_usage(result)
+    verdict["tokens"] = sum(v for v in usage.values() if v) or None
+    return verdict

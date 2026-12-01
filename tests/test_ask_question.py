@@ -46,7 +46,10 @@ class AskQuestionTests(unittest.TestCase):
                                 metadata={"text": "Notice period", "page_start": 40.0, "page_end": 41.0})
             ]
         )
-        self.client.models.generate_content.return_value = SimpleNamespace(text="One week. (Section 10.1)")
+        self.client.models.generate_content.return_value = SimpleNamespace(
+            text="One week. (Section 10.1)",
+            usage_metadata=SimpleNamespace(prompt_token_count=1200, candidates_token_count=15),
+        )
 
         result = ask_question.answer_with_evidence(
             self.client, self.index, "Notice?", top_k=3, namespace="hr-test"
@@ -56,6 +59,7 @@ class AskQuestionTests(unittest.TestCase):
         self.assertEqual(result["chunks"], [
             {"id": "chunk-7", "score": 0.83, "page_start": 40, "page_end": 41}
         ])
+        self.assertEqual(result["usage"], {"input_tokens": 1200, "output_tokens": 15})
         query_call = self.index.query.call_args.kwargs
         self.assertEqual(query_call["top_k"], 3)
         self.assertEqual(query_call["namespace"], "hr-test")

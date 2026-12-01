@@ -30,8 +30,8 @@ SUMMARY_PATH = RESULTS_DIR / "summary.csv"
 RESPONSE_COL = "RAG Response"
 SCORE_COL = "LLM Judge score"
 JUSTIFICATION_COL = "LLM Judge justification"
-EXTRA_COLS = ["Retrieved Pages", "Latency (s)", "Word Count", "RAG Status"]
-JUDGE_COLS = [*RUBRIC, "Judge Status"]
+EXTRA_COLS = ["Retrieved Pages", "Latency (s)", "Word Count", "Input Tokens", "Output Tokens", "RAG Status"]
+JUDGE_COLS = [*RUBRIC, "Judge Tokens", "Judge Status"]
 RESULT_COLS = [RESPONSE_COL, SCORE_COL, JUSTIFICATION_COL, *EXTRA_COLS, *JUDGE_COLS]
 
 
@@ -98,6 +98,9 @@ def generate_responses(df: pd.DataFrame, answer_fn, limit: int | None = None, wo
             f"{c['page_start']}-{c['page_end']}" for c in result["chunks"]
         )
         df.at[i, "Word Count"] = len(answer.split())
+        usage = result.get("usage") or {}
+        df.at[i, "Input Tokens"] = usage.get("input_tokens")
+        df.at[i, "Output Tokens"] = usage.get("output_tokens")
         df.at[i, "RAG Status"] = "ok"
         print(f"[{sno}] ok ({len(answer.split())} words, {seconds:.1f}s)")
     return df
@@ -127,17 +130,19 @@ def judge_responses(df: pd.DataFrame, judge_fn, limit: int | None = None, worker
         df.at[i, JUSTIFICATION_COL] = verdict["justification"]
         for name, value in verdict["criteria"].items():
             df.at[i, name] = value
+        df.at[i, "Judge Tokens"] = verdict.get("tokens")
         df.at[i, "Judge Status"] = "ok"
         print(f"[{sno}] score {verdict['score']}")
     return df
 
 
-def summarize(df: pd.DataFrame, run_name: str, settings: dict) -> dict:
+def summarize(df: pd.DataFrame, run_name: str, settings: dict, timings: dict | None = None) -> dict:
     """One summary row per run. The average only uses rows the judge scored successfully,
     and the counts make partial coverage visible."""
     judged = df[df["Judge Status"] == "ok"]
     answered = df[df["RAG Status"] == "ok"]
-    mean = lambda series: round(pd.to_numeric(series).mean(), 2) if len(series) else None
+    mean = lambda series: round(pd.to_numeric(series).mean(), 2) if series.notna().any() else None
+    total = lambda series: int(pd.to_numeric(series).sum()) if series.notna().any() else None
     return {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "run_name": run_name,
@@ -151,11 +156,21 @@ def summarize(df: pd.DataFrame, run_name: str, settings: dict) -> dict:
         **{f"avg_{name}": mean(judged[name]) for name in RUBRIC},
         "avg_latency_s": mean(answered["Latency (s)"]),
         "avg_words": mean(answered["Word Count"]),
+        "avg_input_tokens": mean(answered["Input Tokens"]),
+        "avg_output_tokens": mean(answered["Output Tokens"]),
+        "total_rag_tokens": total(answered["Input Tokens"].fillna(0) + answered["Output Tokens"].fillna(0))
+        if answered["Input Tokens"].notna().any() else None,
+        "total_judge_tokens": total(judged["Judge Tokens"]),
+        **(timings or {}),
     }
 
 
 def append_summary(row: dict, path=SUMMARY_PATH) -> None:
-    pd.DataFrame([row]).to_csv(path, mode="a", header=not path.exists(), index=False)
+    """Add a run to the summary; older runs keep empty cells for columns added later."""
+    new = pd.DataFrame([row])
+    if path.exists():
+        new = pd.concat([pd.read_csv(path), new], ignore_index=True)
+    new.to_csv(path, index=False)
 
 
 def load_previous(output_path, df: pd.DataFrame) -> pd.DataFrame:
@@ -168,10 +183,12 @@ def load_previous(output_path, df: pd.DataFrame) -> pd.DataFrame:
         if sno not in previous.index or previous.at[sno, "RAG Status"] != "ok":
             continue
         for col in [RESPONSE_COL, *EXTRA_COLS]:
-            df.at[i, col] = previous.at[sno, col]
+            if col in previous.columns:
+                df.at[i, col] = previous.at[sno, col]
         if "Judge Status" in previous.columns and previous.at[sno, "Judge Status"] == "ok":
             for col in [SCORE_COL, JUSTIFICATION_COL, *JUDGE_COLS]:
-                df.at[i, col] = previous.at[sno, col]
+                if col in previous.columns:
+                    df.at[i, col] = previous.at[sno, col]
     return df
 
 
@@ -199,6 +216,7 @@ def main():
     df = load_previous(output_path, load_eval_set())
 
     print(f"Run '{args.run_name}': top_k={args.top_k}, namespace={args.namespace}")
+    run_start = time.perf_counter()
     df = generate_responses(
         df,
         lambda q: answer_with_evidence(client, index, q, top_k=args.top_k, namespace=args.namespace),
@@ -206,6 +224,8 @@ def main():
         workers=args.workers,
     )
     df.to_excel(output_path, index=False)  # save responses before judging
+    generation_s = time.perf_counter() - run_start
+    judge_s = 0.0
 
     if not args.skip_judge:
         print(f"Judging with {args.judge_model}")
@@ -216,6 +236,10 @@ def main():
             workers=args.workers,
         )
         df.to_excel(output_path, index=False)
+        judge_s = time.perf_counter() - run_start - generation_s
+    total_s = time.perf_counter() - run_start
+    print(f"Time: generation {generation_s / 60:.1f} min, judge {judge_s / 60:.1f} min, "
+          f"total {total_s / 60:.1f} min (workers={args.workers})")
 
     ok = (df["RAG Status"] == "ok").sum()
     errors = df["RAG Status"].astype(str).str.startswith("error").sum()
@@ -227,7 +251,9 @@ def main():
     elif not args.skip_judge:
         settings = {**config.as_dict(), "top_k": args.top_k, "namespace": args.namespace,
                     "judge_model": args.judge_model}
-        summary = summarize(df, args.run_name, settings)
+        timings = {"workers": args.workers, "generation_time_s": round(generation_s, 1),
+                   "judge_time_s": round(judge_s, 1), "total_time_s": round(total_s, 1)}
+        summary = summarize(df, args.run_name, settings, timings)
         append_summary(summary)
         print(f"Average score: {summary['avg_score']} over {summary['n_judged']}/{summary['n_questions']} "
               f"questions -> appended to {SUMMARY_PATH.name}")
