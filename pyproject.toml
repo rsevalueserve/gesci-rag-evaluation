@@ -1,11 +1,8 @@
 [project]
-name = "retrieval"
+name = "gesci-rag-evaluation"
 version = "0.1.0"
-description = "Add your description here"
+description = "RAG over the GESCI HR manual (Pinecone + Gemini) with an LLM-as-judge evaluation pipeline"
 readme = "README.md"
-authors = [
-    { name = "Richard Saavedra", email = "richard.saavedra@evalueserve.com" }
-]
 requires-python = ">=3.14"
 dependencies = [
     "google-genai>=3.6.1",
@@ -14,9 +11,5 @@ dependencies = [
     "python-dotenv>=1.2.4",
 ]
 
-[project.scripts]
-retrieval = "retrieval:main"
-
-[build-system]
-requires = ["uv_build>=0.12.6,<0.13.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
