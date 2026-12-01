@@ -1,2 +1,4 @@
 timestamp,run_name,index_name,namespace,embed_model,embed_dim,chunk_words,overlap_words,llm_model,top_k,judge_model,n_questions,n_answered,n_judged,n_errors,avg_score,avg_accuracy,avg_sections,avg_conciseness,avg_grounding,avg_latency_s,avg_words
 2026-12-01T15:15:35,baseline,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,90.7,44.05,26.72,10.0,9.93,7.16,36.47
+2026-12-01T15:28:54,e1-k3,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,3,gemini-3.8-flash,57,57,57,0,87.75,42.49,25.4,10.0,9.86,6.91,36.81
+2026-12-01T15:29:08,e1-k8,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,8,gemini-3.8-flash,57,57,57,0,91.91,44.82,27.23,9.96,9.89,6.8,37.84
