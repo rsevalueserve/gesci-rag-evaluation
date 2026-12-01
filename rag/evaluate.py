@@ -12,6 +12,7 @@ import argparse
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 import pandas as pd
@@ -51,14 +52,30 @@ def load_eval_set(path=EVAL_PATH) -> pd.DataFrame:
     return df
 
 
-def generate_responses(df: pd.DataFrame, answer_fn, limit: int | None = None) -> pd.DataFrame:
+def _run_parallel(tasks: dict, fn, workers: int):
+    """Run fn(*args) for each {row_index: args}; yield (row_index, result, error, seconds)."""
+
+    def timed(args):
+        start = time.perf_counter()
+        try:
+            return fn(*args), None, time.perf_counter() - start
+        except Exception as exc:  # recorded per row, the run continues
+            return None, exc, time.perf_counter() - start
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = {pool.submit(timed, args): i for i, args in tasks.items()}
+        for future in as_completed(futures):
+            yield futures[future], *future.result()
+
+
+def generate_responses(df: pd.DataFrame, answer_fn, limit: int | None = None, workers: int = 1) -> pd.DataFrame:
     """Fill RAG Response (column D) plus evidence and latency for each question.
 
     answer_fn(question) -> {"answer": str, "chunks": [{"page_start", "page_end", ...}]}
     """
-    done = 0
+    tasks = {}
     for i, row in df.iterrows():
-        if limit is not None and done >= limit:
+        if limit is not None and len(tasks) >= limit:
             break
         if row["RAG Status"] == "ok":
             continue
@@ -66,52 +83,52 @@ def generate_responses(df: pd.DataFrame, answer_fn, limit: int | None = None) ->
         if not isinstance(question, str) or not question.strip():
             df.at[i, "RAG Status"] = "error: empty question"
             continue
+        tasks[i] = (question,)
 
-        start = time.perf_counter()
-        try:
-            result = answer_fn(question)
-        except Exception as exc:  # record the failure, keep going with the next question
-            df.at[i, "RAG Status"] = f"error: {exc}"
-            print(f"[{row['S.No']}] ERROR {exc}")
-        else:
-            answer = result["answer"].strip()
-            df.at[i, RESPONSE_COL] = answer
-            df.at[i, "Retrieved Pages"] = ", ".join(
-                f"{c['page_start']}-{c['page_end']}" for c in result["chunks"]
-            )
-            df.at[i, "Word Count"] = len(answer.split())
-            df.at[i, "RAG Status"] = "ok"
-            print(f"[{row['S.No']}] ok ({len(answer.split())} words)")
-        df.at[i, "Latency (s)"] = round(time.perf_counter() - start, 2)
-        done += 1
+    for i, result, error, seconds in _run_parallel(tasks, answer_fn, workers):
+        sno = df.at[i, "S.No"]
+        df.at[i, "Latency (s)"] = round(seconds, 2)
+        if error is not None:
+            df.at[i, "RAG Status"] = f"error: {error}"
+            print(f"[{sno}] ERROR {error}")
+            continue
+        answer = result["answer"].strip()
+        df.at[i, RESPONSE_COL] = answer
+        df.at[i, "Retrieved Pages"] = ", ".join(
+            f"{c['page_start']}-{c['page_end']}" for c in result["chunks"]
+        )
+        df.at[i, "Word Count"] = len(answer.split())
+        df.at[i, "RAG Status"] = "ok"
+        print(f"[{sno}] ok ({len(answer.split())} words, {seconds:.1f}s)")
     return df
 
 
-def judge_responses(df: pd.DataFrame, judge_fn, limit: int | None = None) -> pd.DataFrame:
+def judge_responses(df: pd.DataFrame, judge_fn, limit: int | None = None, workers: int = 1) -> pd.DataFrame:
     """Fill LLM Judge score (E) and justification (F) for rows with a RAG response.
 
     judge_fn(question, expected, response) -> {"score", "criteria", "justification"}
     A judge failure is recorded as an error, never as a score of 0.
     """
-    done = 0
+    tasks = {}
     for i, row in df.iterrows():
-        if limit is not None and done >= limit:
+        if limit is not None and len(tasks) >= limit:
             break
         if row["RAG Status"] != "ok" or row["Judge Status"] == "ok":
             continue
-        try:
-            verdict = judge_fn(row["Question"], row["Expected Answer"], row[RESPONSE_COL])
-        except Exception as exc:
-            df.at[i, "Judge Status"] = f"error: {exc}"
-            print(f"[{row['S.No']}] JUDGE ERROR {exc}")
-        else:
-            df.at[i, SCORE_COL] = verdict["score"]
-            df.at[i, JUSTIFICATION_COL] = verdict["justification"]
-            for name, value in verdict["criteria"].items():
-                df.at[i, name] = value
-            df.at[i, "Judge Status"] = "ok"
-            print(f"[{row['S.No']}] score {verdict['score']}")
-        done += 1
+        tasks[i] = (row["Question"], row["Expected Answer"], row[RESPONSE_COL])
+
+    for i, verdict, error, _ in _run_parallel(tasks, judge_fn, workers):
+        sno = df.at[i, "S.No"]
+        if error is not None:
+            df.at[i, "Judge Status"] = f"error: {error}"
+            print(f"[{sno}] JUDGE ERROR {error}")
+            continue
+        df.at[i, SCORE_COL] = verdict["score"]
+        df.at[i, JUSTIFICATION_COL] = verdict["justification"]
+        for name, value in verdict["criteria"].items():
+            df.at[i, name] = value
+        df.at[i, "Judge Status"] = "ok"
+        print(f"[{sno}] score {verdict['score']}")
     return df
 
 
@@ -165,6 +182,7 @@ def main():
     parser.add_argument("--namespace", default=config.NAMESPACE)
     parser.add_argument("--limit", type=int, help="Only process this many pending questions")
     parser.add_argument("--judge-model", default=config.JUDGE_MODEL)
+    parser.add_argument("--workers", type=int, default=4, help="Parallel API calls")
     parser.add_argument("--skip-judge", action="store_true", help="Only generate RAG responses")
     args = parser.parse_args()
 
@@ -185,6 +203,7 @@ def main():
         df,
         lambda q: answer_with_evidence(client, index, q, top_k=args.top_k, namespace=args.namespace),
         limit=args.limit,
+        workers=args.workers,
     )
     df.to_excel(output_path, index=False)  # save responses before judging
 
@@ -194,6 +213,7 @@ def main():
             df,
             lambda q, expected, response: judge_response(client, q, expected, response, model=args.judge_model),
             limit=args.limit,
+            workers=args.workers,
         )
         df.to_excel(output_path, index=False)
 

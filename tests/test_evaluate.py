@@ -29,6 +29,11 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(first["Retrieved Pages"], "40-41")
         self.assertEqual(first["Word Count"], 5)
 
+    def test_parallel_workers_fill_every_row(self):
+        df = evaluate.generate_responses(self.df, fake_answer, workers=4)
+        self.assertTrue((df["RAG Status"] == "ok").all())
+        self.assertEqual(df[evaluate.RESPONSE_COL].nunique(), 1)
+
     def test_errors_are_recorded_not_raised(self):
         def failing(question):
             raise RuntimeError("quota exceeded")
