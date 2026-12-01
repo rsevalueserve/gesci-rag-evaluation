@@ -1,0 +1,125 @@
+"""Evaluation pipeline: run every question of the evaluation set through the RAG.
+
+    python -m rag.evaluate --run-name baseline
+    python -m rag.evaluate --run-name k8 --top-k 8 --limit 5
+
+The original Excel is never modified; results go to results/<run-name>.xlsx.
+Re-running the same run name resumes: rows that already have a response are skipped.
+"""
+
+import argparse
+import os
+import sys
+import time
+
+import pandas as pd
+from google import genai
+from pinecone import Pinecone
+
+from rag import config
+from rag.ask_question import answer_with_evidence
+
+EVAL_PATH = config.DATA_DIR / "Gesci_RAG_Evaluation.xlsx"
+RESULTS_DIR = config.ROOT / "results"
+
+RESPONSE_COL = "RAG Response"
+EXTRA_COLS = ["Retrieved Pages", "Latency (s)", "Word Count", "RAG Status"]
+
+
+def load_eval_set(path=EVAL_PATH) -> pd.DataFrame:
+    df = pd.read_excel(path)
+    required = ["S.No", "Question", "Expected Answer", RESPONSE_COL]
+    missing = [col for col in required if col not in df.columns]
+    if missing:
+        raise ValueError(f"Evaluation file is missing columns: {missing}")
+    if df["S.No"].duplicated().any():
+        raise ValueError("Evaluation file has duplicated S.No values")
+    df[RESPONSE_COL] = df[RESPONSE_COL].astype("object")
+    for col in EXTRA_COLS:
+        df[col] = pd.Series([None] * len(df), dtype="object")
+    return df
+
+
+def generate_responses(df: pd.DataFrame, answer_fn, limit: int | None = None) -> pd.DataFrame:
+    """Fill RAG Response (column D) plus evidence and latency for each question.
+
+    answer_fn(question) -> {"answer": str, "chunks": [{"page_start", "page_end", ...}]}
+    """
+    done = 0
+    for i, row in df.iterrows():
+        if limit is not None and done >= limit:
+            break
+        if row["RAG Status"] == "ok":
+            continue
+        question = row["Question"]
+        if not isinstance(question, str) or not question.strip():
+            df.at[i, "RAG Status"] = "error: empty question"
+            continue
+
+        start = time.perf_counter()
+        try:
+            result = answer_fn(question)
+        except Exception as exc:  # record the failure, keep going with the next question
+            df.at[i, "RAG Status"] = f"error: {exc}"
+            print(f"[{row['S.No']}] ERROR {exc}")
+        else:
+            answer = result["answer"].strip()
+            df.at[i, RESPONSE_COL] = answer
+            df.at[i, "Retrieved Pages"] = ", ".join(
+                f"{c['page_start']}-{c['page_end']}" for c in result["chunks"]
+            )
+            df.at[i, "Word Count"] = len(answer.split())
+            df.at[i, "RAG Status"] = "ok"
+            print(f"[{row['S.No']}] ok ({len(answer.split())} words)")
+        df.at[i, "Latency (s)"] = round(time.perf_counter() - start, 2)
+        done += 1
+    return df
+
+
+def load_previous(output_path, df: pd.DataFrame) -> pd.DataFrame:
+    """Resume a run: copy finished rows from an existing results file."""
+    if not output_path.exists():
+        return df
+    previous = pd.read_excel(output_path).set_index("S.No")
+    for i, row in df.iterrows():
+        if row["S.No"] in previous.index and previous.at[row["S.No"], "RAG Status"] == "ok":
+            for col in [RESPONSE_COL, *EXTRA_COLS]:
+                df.at[i, col] = previous.at[row["S.No"], col]
+    return df
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run the evaluation set through the RAG.")
+    parser.add_argument("--run-name", required=True, help="Name of this run, e.g. baseline")
+    parser.add_argument("--top-k", type=int, default=config.TOP_K)
+    parser.add_argument("--namespace", default=config.NAMESPACE)
+    parser.add_argument("--limit", type=int, help="Only process this many pending questions")
+    args = parser.parse_args()
+
+    google_key = os.getenv("GOOGLE_API_KEY")
+    pinecone_key = os.getenv("PINECONE_API_KEY")
+    if not google_key or not pinecone_key:
+        sys.exit("Missing GOOGLE_API_KEY or PINECONE_API_KEY in the environment or .env")
+
+    client = genai.Client(api_key=google_key)
+    index = Pinecone(api_key=pinecone_key).Index(config.INDEX_NAME)
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    output_path = RESULTS_DIR / f"{args.run_name}.xlsx"
+    df = load_previous(output_path, load_eval_set())
+
+    print(f"Run '{args.run_name}': top_k={args.top_k}, namespace={args.namespace}")
+    df = generate_responses(
+        df,
+        lambda q: answer_with_evidence(client, index, q, top_k=args.top_k, namespace=args.namespace),
+        limit=args.limit,
+    )
+    df.to_excel(output_path, index=False)
+
+    ok = (df["RAG Status"] == "ok").sum()
+    errors = df["RAG Status"].astype(str).str.startswith("error").sum()
+    print(f"Saved {output_path} -> {ok} ok, {errors} errors, {len(df) - ok - errors} pending")
+
+
+if __name__ == "__main__":
+    main()
