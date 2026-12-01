@@ -32,6 +32,7 @@ EMBED_BATCH = _int("EMBED_BATCH", 50)       # chunks per embedding call (operati
 UPSERT_BATCH = _int("UPSERT_BATCH", 20)     # vectors per Pinecone upsert (operational only)
 LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.8-flash")
 TOP_K = _int("TOP_K", 5)
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gemini-3.8-flash")
 
 
 def as_dict() -> dict:
@@ -45,4 +46,5 @@ def as_dict() -> dict:
         "overlap_words": OVERLAP_WORDS,
         "llm_model": LLM_MODEL,
         "top_k": TOP_K,
+        "judge_model": JUDGE_MODEL,
     }

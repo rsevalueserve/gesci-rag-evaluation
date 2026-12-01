@@ -1,0 +1,65 @@
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from rag import evaluate, judge
+
+VALID = {"accuracy": 45, "sections": 30, "conciseness": 10, "grounding": 10,
+         "justification": "Correct notice periods and section 10.1."}
+
+
+class ParseVerdictTests(unittest.TestCase):
+    def test_total_is_sum_of_criteria(self):
+        verdict = judge.parse_verdict(json.dumps(VALID))
+        self.assertEqual(verdict["score"], 95)
+        self.assertEqual(verdict["criteria"]["sections"], 30)
+
+    def test_out_of_range_or_missing_values_are_rejected(self):
+        for bad in ({**VALID, "accuracy": 60}, {**VALID, "sections": -1},
+                    {k: v for k, v in VALID.items() if k != "grounding"},
+                    {**VALID, "justification": ""}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                judge.parse_verdict(json.dumps(bad))
+
+    def test_judge_response_sends_both_answers_with_json_config(self):
+        client = Mock()
+        client.models.generate_content.return_value = SimpleNamespace(text=json.dumps(VALID))
+        verdict = judge.judge_response(client, "Q?", "Expected text", "RAG text", model="m")
+        call = client.models.generate_content.call_args.kwargs
+        self.assertIn("Expected text", call["contents"])
+        self.assertIn("RAG text", call["contents"])
+        self.assertEqual(call["config"].temperature, 0)
+        self.assertEqual(call["config"].response_mime_type, "application/json")
+        self.assertEqual(verdict["score"], 95)
+
+
+class JudgeColumnsTests(unittest.TestCase):
+    def setUp(self):
+        answer = {"answer": "One week. (Section 10.1)", "chunks": []}
+        self.df = evaluate.generate_responses(evaluate.load_eval_set(), lambda q: answer, limit=2)
+
+    def test_justification_is_column_f(self):
+        self.assertEqual(list(self.df.columns[:6]), [
+            "S.No", "Question", "Expected Answer", "RAG Response",
+            "LLM Judge score", "LLM Judge justification",
+        ])
+
+    def test_scores_written_only_for_answered_rows(self):
+        verdict = judge.parse_verdict(json.dumps(VALID))
+        df = evaluate.judge_responses(self.df, lambda q, e, r: verdict)
+        self.assertEqual(list(df["LLM Judge score"].dropna()), [95, 95])
+        self.assertEqual(df.iloc[0]["LLM Judge justification"], VALID["justification"])
+        self.assertEqual(df.iloc[0]["accuracy"], 45)
+
+    def test_judge_error_is_not_a_zero_score(self):
+        def failing(q, e, r):
+            raise ValueError("bad json")
+
+        df = evaluate.judge_responses(self.df, failing)
+        self.assertTrue(df["LLM Judge score"].isna().all())
+        self.assertEqual(df.iloc[0]["Judge Status"], "error: bad json")
+
+
+if __name__ == "__main__":
+    unittest.main()

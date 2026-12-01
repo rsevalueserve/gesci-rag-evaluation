@@ -2,6 +2,7 @@
 
     python -m rag.evaluate --run-name baseline
     python -m rag.evaluate --run-name k8 --top-k 8 --limit 5
+    python -m rag.evaluate --run-name baseline --skip-judge
 
 The original Excel is never modified; results go to results/<run-name>.xlsx.
 Re-running the same run name resumes: rows that already have a response are skipped.
@@ -18,24 +19,32 @@ from pinecone import Pinecone
 
 from rag import config
 from rag.ask_question import answer_with_evidence
+from rag.judge import RUBRIC, judge_response
 
 EVAL_PATH = config.DATA_DIR / "Gesci_RAG_Evaluation.xlsx"
 RESULTS_DIR = config.ROOT / "results"
 
 RESPONSE_COL = "RAG Response"
+SCORE_COL = "LLM Judge score"
+JUSTIFICATION_COL = "LLM Judge justification"
 EXTRA_COLS = ["Retrieved Pages", "Latency (s)", "Word Count", "RAG Status"]
+JUDGE_COLS = [*RUBRIC, "Judge Status"]
+RESULT_COLS = [RESPONSE_COL, SCORE_COL, JUSTIFICATION_COL, *EXTRA_COLS, *JUDGE_COLS]
 
 
 def load_eval_set(path=EVAL_PATH) -> pd.DataFrame:
     df = pd.read_excel(path)
-    required = ["S.No", "Question", "Expected Answer", RESPONSE_COL]
+    required = ["S.No", "Question", "Expected Answer", RESPONSE_COL, SCORE_COL]
     missing = [col for col in required if col not in df.columns]
     if missing:
         raise ValueError(f"Evaluation file is missing columns: {missing}")
     if df["S.No"].duplicated().any():
         raise ValueError("Evaluation file has duplicated S.No values")
     df[RESPONSE_COL] = df[RESPONSE_COL].astype("object")
-    for col in EXTRA_COLS:
+    df[SCORE_COL] = df[SCORE_COL].astype("object")
+    # column F: justification right after the score (column E)
+    df.insert(df.columns.get_loc(SCORE_COL) + 1, JUSTIFICATION_COL, pd.Series([None] * len(df), dtype="object"))
+    for col in [*EXTRA_COLS, *JUDGE_COLS]:
         df[col] = pd.Series([None] * len(df), dtype="object")
     return df
 
@@ -76,15 +85,48 @@ def generate_responses(df: pd.DataFrame, answer_fn, limit: int | None = None) ->
     return df
 
 
+def judge_responses(df: pd.DataFrame, judge_fn, limit: int | None = None) -> pd.DataFrame:
+    """Fill LLM Judge score (E) and justification (F) for rows with a RAG response.
+
+    judge_fn(question, expected, response) -> {"score", "criteria", "justification"}
+    A judge failure is recorded as an error, never as a score of 0.
+    """
+    done = 0
+    for i, row in df.iterrows():
+        if limit is not None and done >= limit:
+            break
+        if row["RAG Status"] != "ok" or row["Judge Status"] == "ok":
+            continue
+        try:
+            verdict = judge_fn(row["Question"], row["Expected Answer"], row[RESPONSE_COL])
+        except Exception as exc:
+            df.at[i, "Judge Status"] = f"error: {exc}"
+            print(f"[{row['S.No']}] JUDGE ERROR {exc}")
+        else:
+            df.at[i, SCORE_COL] = verdict["score"]
+            df.at[i, JUSTIFICATION_COL] = verdict["justification"]
+            for name, value in verdict["criteria"].items():
+                df.at[i, name] = value
+            df.at[i, "Judge Status"] = "ok"
+            print(f"[{row['S.No']}] score {verdict['score']}")
+        done += 1
+    return df
+
+
 def load_previous(output_path, df: pd.DataFrame) -> pd.DataFrame:
-    """Resume a run: copy finished rows from an existing results file."""
+    """Resume a run: copy finished rows (response and, if present, verdict) from a results file."""
     if not output_path.exists():
         return df
     previous = pd.read_excel(output_path).set_index("S.No")
     for i, row in df.iterrows():
-        if row["S.No"] in previous.index and previous.at[row["S.No"], "RAG Status"] == "ok":
-            for col in [RESPONSE_COL, *EXTRA_COLS]:
-                df.at[i, col] = previous.at[row["S.No"], col]
+        sno = row["S.No"]
+        if sno not in previous.index or previous.at[sno, "RAG Status"] != "ok":
+            continue
+        for col in [RESPONSE_COL, *EXTRA_COLS]:
+            df.at[i, col] = previous.at[sno, col]
+        if "Judge Status" in previous.columns and previous.at[sno, "Judge Status"] == "ok":
+            for col in [SCORE_COL, JUSTIFICATION_COL, *JUDGE_COLS]:
+                df.at[i, col] = previous.at[sno, col]
     return df
 
 
@@ -94,6 +136,8 @@ def main():
     parser.add_argument("--top-k", type=int, default=config.TOP_K)
     parser.add_argument("--namespace", default=config.NAMESPACE)
     parser.add_argument("--limit", type=int, help="Only process this many pending questions")
+    parser.add_argument("--judge-model", default=config.JUDGE_MODEL)
+    parser.add_argument("--skip-judge", action="store_true", help="Only generate RAG responses")
     args = parser.parse_args()
 
     google_key = os.getenv("GOOGLE_API_KEY")
@@ -114,11 +158,21 @@ def main():
         lambda q: answer_with_evidence(client, index, q, top_k=args.top_k, namespace=args.namespace),
         limit=args.limit,
     )
-    df.to_excel(output_path, index=False)
+    df.to_excel(output_path, index=False)  # save responses before judging
+
+    if not args.skip_judge:
+        print(f"Judging with {args.judge_model}")
+        df = judge_responses(
+            df,
+            lambda q, expected, response: judge_response(client, q, expected, response, model=args.judge_model),
+            limit=args.limit,
+        )
+        df.to_excel(output_path, index=False)
 
     ok = (df["RAG Status"] == "ok").sum()
     errors = df["RAG Status"].astype(str).str.startswith("error").sum()
-    print(f"Saved {output_path} -> {ok} ok, {errors} errors, {len(df) - ok - errors} pending")
+    judged = (df["Judge Status"] == "ok").sum()
+    print(f"Saved {output_path} -> {ok} answered, {errors} errors, {judged} judged")
 
 
 if __name__ == "__main__":
