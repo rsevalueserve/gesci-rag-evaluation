@@ -1,5 +1,6 @@
-timestamp,run_name,index_name,namespace,embed_model,embed_dim,chunk_words,overlap_words,llm_model,top_k,judge_model,n_questions,n_answered,n_judged,n_errors,avg_score,avg_accuracy,avg_sections,avg_conciseness,avg_grounding,avg_latency_s,avg_words
-2026-12-01T15:15:35,baseline,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,90.7,44.05,26.72,10.0,9.93,7.16,36.47
-2026-12-01T15:28:54,e1-k3,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,3,gemini-3.8-flash,57,57,57,0,87.75,42.49,25.4,10.0,9.86,6.91,36.81
-2026-12-01T15:29:08,e1-k8,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,8,gemini-3.8-flash,57,57,57,0,91.91,44.82,27.23,9.96,9.89,6.8,37.84
-2026-12-01T15:49:19,e2-500-100,gesci-rag,hr-500-100,gemini-embedding-001,768,500,100,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,93.11,45.44,27.79,10.0,9.88,14.81,37.09
+timestamp,run_name,index_name,namespace,embed_model,embed_dim,chunk_words,overlap_words,llm_model,top_k,judge_model,n_questions,n_answered,n_judged,n_errors,avg_score,avg_accuracy,avg_sections,avg_conciseness,avg_grounding,avg_latency_s,avg_words,chunk_strategy,avg_input_tokens,avg_output_tokens,total_rag_tokens,total_judge_tokens,workers,generation_time_s,judge_time_s,total_time_s
+2026-12-01T15:15:35,baseline,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,90.7,44.05,26.72,10.0,9.93,7.16,36.47,,,,,,,,,
+2026-12-01T15:28:54,e1-k3,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,3,gemini-3.8-flash,57,57,57,0,87.75,42.49,25.4,10.0,9.86,6.91,36.81,,,,,,,,,
+2026-12-01T15:29:08,e1-k8,gesci-rag,gesci-hr-manual,gemini-embedding-001,768,1000,200,gemini-3.8-flash,8,gemini-3.8-flash,57,57,57,0,91.91,44.82,27.23,9.96,9.89,6.8,37.84,,,,,,,,,
+2026-12-01T15:49:19,e2-500-100,gesci-rag,hr-500-100,gemini-embedding-001,768,500,100,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,93.11,45.44,27.79,10.0,9.88,14.81,37.09,,,,,,,,,
+2026-12-01T16:12:31,e3-sections,gesci-rag,hr-sections,gemini-embedding-001,768,500,100,gemini-3.8-flash,5,gemini-3.8-flash,57,57,57,0,91.3,44.37,27.02,10.0,9.91,11.0,36.53,sections,1542.84,51.79,90894.0,29220.0,4.0,163.9,750.7,914.6
